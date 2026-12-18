@@ -1,0 +1,35 @@
+// Copyright (c) 2026 Ashutosh Sinha. All rights reserved. Sūci ML. Proprietary: see LICENSE.
+// The contract between Sūci Server (the client, Java) and the stateless ML workers (Python). Workers keep no state and see no ACLs:
+// Sūci Server sends only what the reader may see.
+syntax = "proto3";
+
+package suci.ml.v1;
+
+option java_package = "com.ash.suci.ml.v1";
+option java_multiple_files = true;
+
+service Extract {
+  // Named entities in a passage (GLiNER), with offsets, labels and scores.
+  rpc Entities(EntitiesRequest) returns (EntitiesResponse);
+}
+
+service Embed {
+  // Dense vectors for passages; the model and its dimension are named in the reply (no fixed size).
+  rpc Texts(EmbedRequest) returns (EmbedResponse);
+}
+
+service Rerank {
+  // Scores candidate passages against a question.
+  rpc Score(RerankRequest) returns (RerankResponse);
+}
+
+message EntitiesRequest { string text = 1; repeated string labels = 2; float threshold = 3; }
+message Entity { int32 start = 1; int32 end = 2; string label = 3; float score = 4; string text = 5; }
+message EntitiesResponse { repeated Entity entities = 1; string model = 2; }
+
+message EmbedRequest { repeated string texts = 1; string purpose = 2; }
+message Vector { repeated float values = 1; }
+message EmbedResponse { repeated Vector vectors = 1; string model = 2; int32 dimension = 3; }
+
+message RerankRequest { string question = 1; repeated string passages = 2; }
+message RerankResponse { repeated float scores = 1; string model = 2; }
