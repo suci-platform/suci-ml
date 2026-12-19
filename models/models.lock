@@ -1,0 +1,32 @@
+{
+  "default": "gliner_medium-v2.1",
+  "lock_version": 1,
+  "models": {
+    "gliner_medium-v2.1": {
+      "exported_with": "gliner 0.2.30, torch 2.9.1+cpu, onnx 1.24.0, opset 19",
+      "files": {
+        "gliner_config.json": {
+          "sha256": "a8f3c2ecc57deb70077be6940962aa60e82d861a153a5cd2839b91795968ae7d",
+          "size": 476
+        },
+        "model.onnx": {
+          "sha256": "5d8cbb08684d18b341863225e4aa3834f65861b0624bc4daa091b6d5a1c63c39",
+          "size": 782018977
+        },
+        "tokenizer.json": {
+          "sha256": "1731c431e5e851a4a73487b5bbfbef265b29ab64de190c402b4e6df9ce2cb0ab",
+          "size": 8340684
+        }
+      },
+      "format": "onnx (exported once offline with tools/export_gliner.py; no pickled objects at run time)",
+      "kind": "gliner-span-uniencoder",
+      "licence": "Apache-2.0",
+      "licence_evidence": {
+        "line": "License: apache-2.0",
+        "url": "https://huggingface.co/urchade/gliner_medium-v2.1"
+      },
+      "revision": "40ec419335d09393f298636f471328b722c6da9e",
+      "source": "https://huggingface.co/urchade/gliner_medium-v2.1"
+    }
+  }
+}

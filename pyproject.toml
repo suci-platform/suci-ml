@@ -5,10 +5,22 @@ version = "0.1.0.dev0"
 description = "Sūci ML: stateless model workers (entity extraction, embeddings, page images, re-ranking) served to Sūci Server over gRPC."
 requires-python = ">=3.12"
 authors = [{ name = "Ashutosh Sinha" }]
-dependencies = []          # the model libraries (GLiNER, ONNX Runtime, ColPali, grpcio) arrive with each worker in Release 1
+dependencies = [
+  "onnxruntime>=1.20",
+  "tokenizers>=0.20",
+  "numpy>=1.26",
+  "grpcio>=1.66",
+  "protobuf>=5",
+]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+# dev only: regenerate the gRPC stubs, and export / compare against the reference GLiNER package. Never installed in production.
+dev = ["pytest>=8", "grpcio-tools>=1.66"]
+export = ["torch>=2.4,<2.10", "gliner>=0.2.13", "onnx>=1.16", "grpcio-tools>=1.66"]
+
+[project.scripts]
+suci-ml-worker = "suci_ml.worker:main"
 
 [build-system]
 requires = ["hatchling>=1.18"]
@@ -22,3 +34,12 @@ packages = ["src/suci_ml"]
 addopts = "--basetemp=.pytest_tmp"
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+# the dev-only `export` extra uses the CPU build of torch (never installed at run time)
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
