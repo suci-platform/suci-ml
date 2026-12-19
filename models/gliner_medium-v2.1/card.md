@@ -22,3 +22,7 @@ labels supplied per request. Results are stored as probabilistic *mentions*, nev
 - Scores are not calibrated probabilities. A threshold of 0.5 is a starting point, to be tuned on the bank's own labelled sample.
 - Not evaluated for bias or for non-English text. Part of the model-risk file (OSFI E-23, SR 11-7): the owner confirms the model before it
   runs on real documents.
+
+## Owner approval
+
+Approved by the owner on 2026-12-19 as the Tier 2 model for real documents (licence Apache-2.0, revision 40ec419335d09393f298636f471328b722c6da9e; model.onnx SHA-256 as in models.lock).
