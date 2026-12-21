@@ -3,7 +3,7 @@
 product: Sūci ML
 summary: Stateless model workers for Sūci. Entity extraction, embeddings, page images and re-ranking, called by Sūci Server over gRPC.
 python: ">=3.12 (uv)"
-status: Sprint 9, Tier 2 entity worker (GLiNER) built; embeddings and re-ranking not yet
+status: Sprint 11, entity (GLiNER) and embedding (multilingual-e5-small) workers built; re-ranking not yet
 licence: proprietary (LICENSE)
 ---
 
@@ -18,7 +18,7 @@ it uses, for the model cards and the Library Exam.
 | Service | Purpose | Model (Release 1) |
 |---|---|---|
 | `Extract.Entities` | named entities with offsets | GLiNER |
-| `Embed.Texts` | dense vectors; the model names its dimension | an ONNX embedding model |
+| `Embed.Texts` | dense vectors; the model names its dimension | multilingual-e5-small |
 | `Rerank.Score` | scores passages against a question | a cross-encoder re-ranker |
 
 The contract is `proto/suci/ml/v1/ml.proto`. Page images (ColPali) are added in Release 2. See the [product document](https://github.com/suci-platform/suci-docs/blob/main/product/Suci_Product_Document.md), section 8.
@@ -56,6 +56,20 @@ holds its own copy of the model (about 1 GB of memory each). Regenerate the stub
 
 Cost grows with window length times label count (the model scores every span of up to 12 words for every label). A document is one or more windows. Re-measure on a quiet
 machine before quoting figures in `LIMITS.md`.
+
+## Embedding worker (`Embed.Texts`)
+
+`intfloat/multilingual-e5-small` (MIT; card in `models/multilingual-e5-small/card.md`), the publisher's own ONNX file, under the same rules: pinned files, a request
+may pin `model_sha256`, one single-threaded process or several. The caller says `QUERY` or `PASSAGE` and the worker adds the prefix. At most 512 tokens
+are read; `truncated` counts the texts that were longer. Vectors have unit length and 384 half-precision values. They repeat exactly on the same model, runtime and
+kind of CPU, which `runtime` names (`cpu_isa`), and are not claimed to be the same elsewhere.
+
+```bash
+uv run --no-sync python tools/fetch_model.py --name multilingual-e5-small --models-dir $HOME/suci-bench-scratch/models
+uv run --no-sync suci-ml-worker --models-dir $HOME/suci-bench-scratch/models --model multilingual-e5-small --port 50062 --processes 4
+```
+
+One process: 8.5 passages/s of about 176 words (24 cores, **load average about 6 from other work**, `nice -n 10`; a floor).
 
 ## Run the tests
 

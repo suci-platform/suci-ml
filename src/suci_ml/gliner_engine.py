@@ -48,6 +48,19 @@ def split_words(text: str) -> list[tuple[str, int, int]]:
     return [(m.group(), m.start(), m.end()) for m in _WORD.finditer(text)]
 
 
+def session_options(intra_op_threads: int) -> ort.SessionOptions:
+    """The settings every engine here runs under, chosen for repeatable answers."""
+    so = ort.SessionOptions()
+    so.intra_op_num_threads = intra_op_threads
+    so.inter_op_num_threads = 1
+    so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
+    so.use_deterministic_compute = True
+    so.enable_mem_pattern = False
+    so.log_severity_level = 3
+    return so
+
+
 @dataclass(frozen=True)
 class Entity:
     start: int
@@ -65,16 +78,8 @@ class GlinerEngine:
         self.tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
         self.tokenizer.no_padding()
         self.tokenizer.no_truncation()
-        so = ort.SessionOptions()
-        so.intra_op_num_threads = intra_op_threads
-        so.inter_op_num_threads = 1
-        so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
-        so.use_deterministic_compute = True
-        so.enable_mem_pattern = False
-        so.log_severity_level = 3
         self.intra_op_threads = intra_op_threads
-        self.session = ort.InferenceSession(str(model_dir / "model.onnx"), so, providers=["CPUExecutionProvider"])
+        self.session = ort.InferenceSession(str(model_dir / "model.onnx"), session_options(intra_op_threads), providers=["CPUExecutionProvider"])
         self.onnxruntime_version = ort.__version__
 
     # -- one passage ------------------------------------------------------------------------------------------------------------

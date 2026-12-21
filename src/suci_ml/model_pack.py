@@ -23,6 +23,7 @@ class ModelPack:
     model_sha256: str
     tokenizer_sha256: str
     lock_sha256: str
+    kind: str
 
 
 def verify(models_dir: Path, lock_path: Path = DEFAULT_LOCK, name: str | None = None) -> ModelPack:
@@ -47,4 +48,5 @@ def verify(models_dir: Path, lock_path: Path = DEFAULT_LOCK, name: str | None = 
         model_sha256=entry["files"]["model.onnx"]["sha256"],
         tokenizer_sha256=entry["files"]["tokenizer.json"]["sha256"],
         lock_sha256=hashlib.sha256(lock_bytes).hexdigest(),
+        kind=entry["kind"],
     )

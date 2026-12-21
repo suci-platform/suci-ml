@@ -1,11 +1,13 @@
 # Copyright (c) 2026 Ashutosh Sinha. All rights reserved. Sūci ML. Proprietary: see LICENSE.
-"""The Tier 2 worker: gRPC `Extract.Entities` and `Extract.Info` over GLiNER on ONNX Runtime (CPU, single-threaded by default).
+"""The model worker, on ONNX Runtime (CPU, single-threaded by default). One worker runs one model, and the model's kind in models.lock says
+which service it answers: GLiNER `Extract.Entities` and `Extract.Info` (Tier 2), multilingual-e5-small `Embed.Texts`.
 
     suci-ml-worker --models-dir $HOME/suci-bench-scratch/models --port 50061 --processes 4
+    suci-ml-worker --models-dir $HOME/suci-bench-scratch/models --model multilingual-e5-small --port 50062 --processes 4
 
 Parallelism is separate processes. With --processes N a small supervisor starts N single-threaded children that all listen on the same port
 (SO_REUSEPORT; the kernel spreads new connections across them) and restarts any child that dies. Clients should therefore open several
-connections (a channel pool of at least N). Each process holds its own copy of the model (about 1 GB of memory each).
+connections (a channel pool of at least N). Each process holds its own copy of the model (GLiNER: about 1 GB of memory each).
 Each child refuses to start if any model file differs from models/models.lock.
 """
 from __future__ import annotations
@@ -21,10 +23,13 @@ from pathlib import Path
 
 import grpc
 
+from suci_ml import embed_engine
 from suci_ml._gen import ml_pb2, ml_pb2_grpc
+from suci_ml.embed_engine import EmbedEngine
 from suci_ml.gliner_engine import DECODER_VERSION, GRAPH_OPTIMIZATION, GlinerEngine, labels_sha256
 from suci_ml.model_pack import DEFAULT_LOCK, ModelIntegrityError, ModelPack, verify
 
+MAX_TEXTS = 256  # texts in one Embed request
 DEFAULT_THRESHOLD = 0.5  # used when the request's threshold is 0 (proto3 cannot tell "unset" from 0)
 
 
@@ -77,13 +82,61 @@ class ExtractService(ml_pb2_grpc.ExtractServicer):
         return resp
 
 
-def build_server(pack: ModelPack, engine: GlinerEngine, address: str) -> tuple[grpc.Server, int]:
+class EmbedService(ml_pb2_grpc.EmbedServicer):
+    def __init__(self, pack: ModelPack, engine: EmbedEngine):
+        self.pack = pack
+        self.engine = engine
+        self.runtime = ml_pb2.RuntimeFacts(
+            model_id=pack.name,
+            model_sha256=pack.model_sha256,
+            tokenizer_sha256=pack.tokenizer_sha256,
+            onnxruntime_version=engine.onnxruntime_version,
+            intra_op_threads=engine.intra_op_threads,
+            inter_op_threads=1,
+            decoder_version=embed_engine.POOLING_VERSION,
+            graph_optimization=GRAPH_OPTIMIZATION,
+            cpu_isa=embed_engine.cpu_isa(),
+        )
+
+    def Texts(self, request, context):
+        if request.model_sha256 and request.model_sha256 != self.pack.model_sha256:
+            context.abort(
+                grpc.StatusCode.FAILED_PRECONDITION,
+                f"model_sha256 mismatch: request pins {request.model_sha256}, worker runs {self.pack.model_sha256}",
+            )
+        named = {"query": ml_pb2.QUERY, "passage": ml_pb2.PASSAGE}
+        prefix = embed_engine.PREFIXES.get(ml_pb2.EmbedKind.Name(request.kind or named.get(request.purpose, 0)))
+        if prefix is None:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "kind must be QUERY or PASSAGE")
+        texts = [p.text for p in request.passages] or list(request.texts)
+        if len(texts) > MAX_TEXTS:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"a request has at most {MAX_TEXTS} texts")
+        resp = ml_pb2.EmbedResponse(
+            model=self.pack.name, dimension=self.engine.dimension, runtime=self.runtime, ids=[p.id for p in request.passages]
+        )
+        for text in texts:
+            vector, truncated = self.engine.embed(prefix + text)
+            resp.vectors.add(values=vector.tolist())
+            resp.truncated += truncated
+        return resp
+
+
+def load(pack: ModelPack, intra_op_threads: int) -> GlinerEngine | EmbedEngine:
+    if pack.kind == embed_engine.KIND:
+        return EmbedEngine(pack.directory, intra_op_threads)
+    return GlinerEngine(pack.directory, intra_op_threads)
+
+
+def build_server(pack: ModelPack, engine: GlinerEngine | EmbedEngine, address: str) -> tuple[grpc.Server, int]:
     server = grpc.server(
         futures.ThreadPoolExecutor(max_workers=1),  # one passage at a time per process; parallelism is processes
         options=[("grpc.so_reuseport", 1), ("grpc.max_receive_message_length", 64 << 20), ("grpc.max_send_message_length", 64 << 20)],
         maximum_concurrent_rpcs=64,
     )
-    ml_pb2_grpc.add_ExtractServicer_to_server(ExtractService(pack, engine), server)
+    if isinstance(engine, EmbedEngine):
+        ml_pb2_grpc.add_EmbedServicer_to_server(EmbedService(pack, engine), server)
+    else:
+        ml_pb2_grpc.add_ExtractServicer_to_server(ExtractService(pack, engine), server)
     port = server.add_insecure_port(address)
     if port == 0:
         raise RuntimeError(f"cannot bind {address}")
@@ -96,7 +149,7 @@ def serve_one(args) -> int:
     except ModelIntegrityError as e:
         print(f"REFUSED: {e}", file=sys.stderr, flush=True)
         return 3
-    engine = GlinerEngine(pack.directory, args.intra_op)
+    engine = load(pack, args.intra_op)
     server, port = build_server(pack, engine, f"{args.host}:{args.port}")
     server.start()
     print(f"READY {port}", flush=True)
